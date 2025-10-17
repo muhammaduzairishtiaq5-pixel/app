@@ -63,41 +63,37 @@ function App() {
     setDownloading(prev => ({ ...prev, [formatId]: true }));
     
     try {
-      const downloadUrl = `${API}/download?url=${encodeURIComponent(url)}&format_id=${formatId}&title=${encodeURIComponent(videoInfo.title)}`;
-      
-      toast.info("Preparing download...");
-      
-      // Fetch the file
-      const response = await fetch(downloadUrl);
-      
-      if (!response.ok) {
-        throw new Error(`Download failed: ${response.statusText}`);
+      // Determine file extension based on format
+      let ext = "mp4";
+      if (format.quality.includes("Audio") || format.quality.includes("MP3")) {
+        ext = format.ext === "webm" ? "webm" : "mp3";
+      } else {
+        ext = format.ext || "mp4";
       }
       
-      // Get the blob
-      const blob = await response.blob();
-      
-      // Determine file extension
-      const ext = format.quality.includes("Audio") ? "mp3" : format.ext || "mp4";
       const filename = `${videoInfo.title}.${ext}`;
+      const downloadUrl = `${API}/download?url=${encodeURIComponent(url)}&format_id=${formatId}&title=${encodeURIComponent(videoInfo.title)}`;
       
-      // Create object URL and trigger download
-      const blobUrl = window.URL.createObjectURL(blob);
+      toast.info("Starting download...");
+      
+      // Use direct link download approach for better streaming support
       const link = document.createElement('a');
-      link.href = blobUrl;
+      link.href = downloadUrl;
       link.download = filename;
+      link.target = "_blank";
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       
-      // Clean up the blob URL
-      window.URL.revokeObjectURL(blobUrl);
+      // Success message after slight delay
+      setTimeout(() => {
+        toast.success("Download started! Check your downloads folder.");
+        setDownloading(prev => ({ ...prev, [formatId]: false }));
+      }, 1000);
       
-      toast.success("Download complete!");
     } catch (error) {
       console.error("Error downloading video:", error);
       toast.error(error.message || "Failed to download video");
-    } finally {
       setDownloading(prev => ({ ...prev, [formatId]: false }));
     }
   };
