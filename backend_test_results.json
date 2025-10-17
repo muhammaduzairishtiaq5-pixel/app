@@ -1,58 +1,58 @@
 {
   "summary": {
     "total_tests": 8,
-    "passed_tests": 7,
-    "success_rate": 87.5,
-    "timestamp": "2025-10-17T15:52:20.303156"
+    "passed_tests": 8,
+    "success_rate": 100.0,
+    "timestamp": "2025-10-17T15:53:09.229541"
   },
   "detailed_results": [
     {
       "test_name": "API Root Endpoint",
       "success": true,
       "details": "Status: 200, Response: {'message': 'YouTube Downloader API'}",
-      "timestamp": "2025-10-17T15:52:12.465577"
+      "timestamp": "2025-10-17T15:53:00.522184"
     },
     {
       "test_name": "Video Info - Valid URL",
       "success": true,
       "details": "Title: Rick Astley - Never Gonna Give You Up (Official Vi..., Formats: 7",
-      "timestamp": "2025-10-17T15:52:15.369815"
+      "timestamp": "2025-10-17T15:53:03.089658"
     },
     {
       "test_name": "Video Info - Invalid URL (https://www.google.com...)",
       "success": true,
       "details": "URL: https://www.google.com, Status: 400",
-      "timestamp": "2025-10-17T15:52:16.336325"
+      "timestamp": "2025-10-17T15:53:03.676729"
     },
     {
       "test_name": "Video Info - Invalid URL (not-a-url...)",
       "success": true,
       "details": "URL: not-a-url, Status: 400",
-      "timestamp": "2025-10-17T15:52:17.453513"
+      "timestamp": "2025-10-17T15:53:03.750875"
     },
     {
       "test_name": "Video Info - Invalid URL (https://www.youtube.com/watch?...)",
       "success": true,
       "details": "URL: https://www.youtube.com/watch?v=invalid123, Status: 400",
-      "timestamp": "2025-10-17T15:52:17.543369"
+      "timestamp": "2025-10-17T15:53:03.825028"
     },
     {
-      "test_name": "Download Endpoint Structure",
-      "success": false,
-      "details": "Status: 405, Format: 96",
-      "timestamp": "2025-10-17T15:52:20.219802"
+      "test_name": "Download Endpoint Streaming",
+      "success": true,
+      "details": "Status: 200, Chunks: 5, Bytes: 5120, Content-Type: application/octet-stream",
+      "timestamp": "2025-10-17T15:53:09.157634"
     },
     {
       "test_name": "Status POST Endpoint",
       "success": true,
       "details": "Status: 200",
-      "timestamp": "2025-10-17T15:52:20.262986"
+      "timestamp": "2025-10-17T15:53:09.193430"
     },
     {
       "test_name": "Status GET Endpoint",
       "success": true,
-      "details": "Status: 200, Records: 2",
-      "timestamp": "2025-10-17T15:52:20.302480"
+      "details": "Status: 200, Records: 3",
+      "timestamp": "2025-10-17T15:53:09.228868"
     }
   ]
 }
