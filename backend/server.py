@@ -1,4 +1,5 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +7,14 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Optional
 import uuid
 from datetime import datetime, timezone
-
+import yt_dlp
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import subprocess
+import re
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -25,10 +30,12 @@ app = FastAPI()
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Thread pool for blocking operations
+executor = ThreadPoolExecutor(max_workers=4)
 
 # Define Models
 class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
+    model_config = ConfigDict(extra="ignore")
     
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     client_name: str
@@ -37,17 +44,205 @@ class StatusCheck(BaseModel):
 class StatusCheckCreate(BaseModel):
     client_name: str
 
-# Add your routes to the router instead of directly to app
+class VideoInfoRequest(BaseModel):
+    url: str
+
+class VideoFormat(BaseModel):
+    format_id: str
+    quality: str
+    ext: str
+    filesize: Optional[int] = None
+    filesize_approx: Optional[int] = None
+    format_note: Optional[str] = None
+    vcodec: Optional[str] = None
+    acodec: Optional[str] = None
+    resolution: Optional[str] = None
+    tbr: Optional[float] = None
+
+class VideoInfo(BaseModel):
+    title: str
+    thumbnail: Optional[str] = None
+    duration: Optional[int] = None
+    uploader: Optional[str] = None
+    formats: List[VideoFormat]
+
+def format_filesize(size):
+    """Convert bytes to human-readable format"""
+    if not size:
+        return "Unknown"
+    for unit in ['B', 'KB', 'MB', 'GB']:
+        if size < 1024.0:
+            return f"{size:.1f} {unit}"
+        size /= 1024.0
+    return f"{size:.1f} TB"
+
+def get_video_info(url: str):
+    """Extract video information using yt-dlp"""
+    ydl_opts = {
+        'quiet': True,
+        'no_warnings': True,
+        'extract_flat': False,
+    }
+    
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+            
+            # Filter and organize formats
+            video_formats = []
+            audio_formats = []
+            
+            for fmt in info.get('formats', []):
+                format_id = fmt.get('format_id')
+                ext = fmt.get('ext')
+                vcodec = fmt.get('vcodec', 'none')
+                acodec = fmt.get('acodec', 'none')
+                resolution = fmt.get('resolution', 'audio only')
+                filesize = fmt.get('filesize') or fmt.get('filesize_approx')
+                format_note = fmt.get('format_note', '')
+                height = fmt.get('height')
+                tbr = fmt.get('tbr')
+                
+                # Video formats with audio
+                if vcodec != 'none' and acodec != 'none' and height:
+                    quality = f"{height}p"
+                    video_formats.append(VideoFormat(
+                        format_id=format_id,
+                        quality=quality,
+                        ext=ext,
+                        filesize=filesize,
+                        format_note=format_note,
+                        vcodec=vcodec,
+                        acodec=acodec,
+                        resolution=resolution,
+                        tbr=tbr
+                    ))
+                # Audio only formats
+                elif vcodec == 'none' and acodec != 'none':
+                    if 'audio' in format_note.lower() or ext in ['m4a', 'webm', 'mp3']:
+                        quality = f"Audio ({fmt.get('abr', 'Unknown')} kbps)" if fmt.get('abr') else "Audio"
+                        audio_formats.append(VideoFormat(
+                            format_id=format_id,
+                            quality=quality,
+                            ext=ext,
+                            filesize=filesize,
+                            format_note=format_note,
+                            vcodec=vcodec,
+                            acodec=acodec,
+                            resolution="audio only",
+                            tbr=tbr
+                        ))
+            
+            # Sort video formats by quality (height)
+            video_formats.sort(key=lambda x: int(x.quality.replace('p', '')), reverse=True)
+            
+            # Deduplicate and get best formats
+            seen_qualities = set()
+            unique_video_formats = []
+            for fmt in video_formats:
+                if fmt.quality not in seen_qualities:
+                    seen_qualities.add(fmt.quality)
+                    unique_video_formats.append(fmt)
+            
+            # Get best audio format
+            best_audio = audio_formats[0] if audio_formats else None
+            if best_audio:
+                best_audio.quality = "MP3 Audio"
+                unique_video_formats.append(best_audio)
+            
+            return VideoInfo(
+                title=info.get('title', 'Unknown'),
+                thumbnail=info.get('thumbnail'),
+                duration=info.get('duration'),
+                uploader=info.get('uploader'),
+                formats=unique_video_formats
+            )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Error extracting video info: {str(e)}")
+
+def download_video_generator(url: str, format_id: str):
+    """Generator to stream video download"""
+    ydl_opts = {
+        'format': format_id,
+        'quiet': True,
+        'no_warnings': True,
+        'outtmpl': '-',  # Output to stdout
+    }
+    
+    try:
+        # Use yt-dlp to get the direct URL
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+            
+            # Find the format
+            selected_format = None
+            for fmt in info.get('formats', []):
+                if fmt.get('format_id') == format_id:
+                    selected_format = fmt
+                    break
+            
+            if not selected_format:
+                raise Exception("Format not found")
+            
+            # Get direct URL
+            direct_url = selected_format.get('url')
+            
+            if direct_url:
+                # Stream from direct URL using subprocess
+                cmd = ['yt-dlp', '-f', format_id, '-o', '-', url]
+                process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                
+                chunk_size = 1024 * 1024  # 1MB chunks
+                while True:
+                    chunk = process.stdout.read(chunk_size)
+                    if not chunk:
+                        break
+                    yield chunk
+                
+                process.wait()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Error downloading video: {str(e)}")
+
+# Routes
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "YouTube Downloader API"}
+
+@api_router.post("/video-info", response_model=VideoInfo)
+async def fetch_video_info(request: VideoInfoRequest):
+    """Fetch video information and available formats"""
+    loop = asyncio.get_event_loop()
+    try:
+        video_info = await loop.run_in_executor(executor, get_video_info, request.url)
+        return video_info
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+@api_router.get("/download")
+async def download_video(url: str, format_id: str, title: str = "video"):
+    """Stream video download directly to user"""
+    try:
+        # Sanitize filename
+        safe_title = re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')
+        filename = f"{safe_title}.mp4"
+        
+        return StreamingResponse(
+            download_video_generator(url, format_id),
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f"attachment; filename={filename}"
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @api_router.post("/status", response_model=StatusCheck)
 async def create_status_check(input: StatusCheckCreate):
     status_dict = input.model_dump()
     status_obj = StatusCheck(**status_dict)
     
-    # Convert to dict and serialize datetime to ISO string for MongoDB
     doc = status_obj.model_dump()
     doc['timestamp'] = doc['timestamp'].isoformat()
     
@@ -56,10 +251,8 @@ async def create_status_check(input: StatusCheckCreate):
 
 @api_router.get("/status", response_model=List[StatusCheck])
 async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
     status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
     
-    # Convert ISO string timestamps back to datetime objects
     for check in status_checks:
         if isinstance(check['timestamp'], str):
             check['timestamp'] = datetime.fromisoformat(check['timestamp'])
@@ -87,3 +280,4 @@ logger = logging.getLogger(__name__)
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
+    executor.shutdown(wait=False)
