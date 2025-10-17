@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 import yt_dlp
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-import subprocess
 import re
+import requests
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
