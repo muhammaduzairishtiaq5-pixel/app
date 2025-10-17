@@ -207,7 +207,7 @@ function App() {
                         </div>
                         <Button
                           data-testid={`download-button-${format.format_id}`}
-                          onClick={() => handleDownload(format.format_id)}
+                          onClick={() => handleDownload(format.format_id, format)}
                           disabled={downloading[format.format_id]}
                           className="download-button"
                           size="sm"
