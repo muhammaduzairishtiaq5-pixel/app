@@ -59,24 +59,44 @@ function App() {
     }
   };
 
-  const handleDownload = async (formatId) => {
+  const handleDownload = async (formatId, format) => {
     setDownloading(prev => ({ ...prev, [formatId]: true }));
     
     try {
       const downloadUrl = `${API}/download?url=${encodeURIComponent(url)}&format_id=${formatId}&title=${encodeURIComponent(videoInfo.title)}`;
       
-      // Create a temporary link and trigger download
+      toast.info("Preparing download...");
+      
+      // Fetch the file
+      const response = await fetch(downloadUrl);
+      
+      if (!response.ok) {
+        throw new Error(`Download failed: ${response.statusText}`);
+      }
+      
+      // Get the blob
+      const blob = await response.blob();
+      
+      // Determine file extension
+      const ext = format.quality.includes("Audio") ? "mp3" : format.ext || "mp4";
+      const filename = `${videoInfo.title}.${ext}`;
+      
+      // Create object URL and trigger download
+      const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = downloadUrl;
-      link.download = `${videoInfo.title}.mp4`;
+      link.href = blobUrl;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       
-      toast.success("Download started!");
+      // Clean up the blob URL
+      window.URL.revokeObjectURL(blobUrl);
+      
+      toast.success("Download complete!");
     } catch (error) {
       console.error("Error downloading video:", error);
-      toast.error("Failed to download video");
+      toast.error(error.message || "Failed to download video");
     } finally {
       setDownloading(prev => ({ ...prev, [formatId]: false }));
     }
