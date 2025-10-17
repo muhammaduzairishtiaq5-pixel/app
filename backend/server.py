@@ -164,11 +164,13 @@ def download_video_generator(url: str, format_id: str):
     """Generator to stream video download using yt-dlp"""
     import tempfile
     import os
+    import uuid
     
     try:
-        # Create a temporary file for the download
-        with tempfile.NamedTemporaryFile(delete=False, suffix='.tmp') as tmp_file:
-            temp_path = tmp_file.name
+        # Create a unique temp file path (don't create the file yet)
+        temp_dir = tempfile.gettempdir()
+        unique_id = str(uuid.uuid4())
+        temp_path = os.path.join(temp_dir, f"ytdl_{unique_id}")
         
         try:
             # Download the video to temp file using yt-dlp
@@ -182,6 +184,14 @@ def download_video_generator(url: str, format_id: str):
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 ydl.download([url])
             
+            # Check if file was downloaded
+            if not os.path.exists(temp_path):
+                raise Exception("Failed to download video - file not created")
+            
+            file_size = os.path.getsize(temp_path)
+            if file_size == 0:
+                raise Exception("Downloaded file is empty")
+            
             # Stream the downloaded file
             chunk_size = 1024 * 1024  # 1MB chunks
             with open(temp_path, 'rb') as video_file:
@@ -193,7 +203,10 @@ def download_video_generator(url: str, format_id: str):
         finally:
             # Clean up temp file
             if os.path.exists(temp_path):
-                os.remove(temp_path)
+                try:
+                    os.remove(temp_path)
+                except:
+                    pass
                     
     except Exception as e:
         logger.error(f"Error downloading video: {str(e)}")
