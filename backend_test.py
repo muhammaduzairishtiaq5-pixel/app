@@ -112,8 +112,8 @@ class YouTubeDownloaderTester:
             except Exception as e:
                 self.log_test(f"Video Info - Invalid URL ({url[:30]}...)", False, f"Error: {str(e)}")
 
-    def test_download_endpoint_structure(self):
-        """Test download endpoint structure (without actually downloading)"""
+    def test_download_endpoint_streaming(self):
+        """Test download endpoint streaming functionality"""
         # First get video info
         test_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
         
@@ -123,16 +123,25 @@ class YouTubeDownloaderTester:
             info_response = requests.post(f"{self.api_url}/video-info", json=payload, timeout=30)
             
             if info_response.status_code != 200:
-                self.log_test("Download Endpoint Structure", False, "Could not get video info for download test")
+                self.log_test("Download Endpoint Streaming", False, "Could not get video info for download test")
                 return False
             
             video_info = info_response.json()
             if not video_info.get("formats"):
-                self.log_test("Download Endpoint Structure", False, "No formats available for download test")
+                self.log_test("Download Endpoint Streaming", False, "No formats available for download test")
                 return False
             
-            # Test download endpoint with HEAD request (to avoid actual download)
-            format_id = video_info["formats"][0]["format_id"]
+            # Find the lowest quality format to minimize download time
+            format_to_test = None
+            for fmt in video_info["formats"]:
+                if "144p" in fmt.get("quality", "") or "240p" in fmt.get("quality", ""):
+                    format_to_test = fmt
+                    break
+            
+            if not format_to_test:
+                format_to_test = video_info["formats"][-1]  # Use last format as fallback
+            
+            format_id = format_to_test["format_id"]
             title = video_info["title"]
             
             download_url = f"{self.api_url}/download"
@@ -142,18 +151,36 @@ class YouTubeDownloaderTester:
                 "title": title
             }
             
-            # Use HEAD request to test endpoint without downloading
-            response = requests.head(download_url, params=params, timeout=15)
+            # Test streaming by downloading first few chunks
+            response = requests.get(download_url, params=params, stream=True, timeout=30)
             
-            # Should return 200 or redirect for valid download
-            success = response.status_code in [200, 302, 307]
-            details = f"Status: {response.status_code}, Format: {format_id}"
-            
-            self.log_test("Download Endpoint Structure", success, details)
-            return success
+            if response.status_code == 200:
+                # Check if we get streaming response
+                content_type = response.headers.get('content-type', '')
+                content_disposition = response.headers.get('content-disposition', '')
+                
+                # Read first chunk to verify streaming works
+                chunk_count = 0
+                total_bytes = 0
+                for chunk in response.iter_content(chunk_size=1024):
+                    if chunk:
+                        chunk_count += 1
+                        total_bytes += len(chunk)
+                        # Stop after getting a few chunks to verify streaming works
+                        if chunk_count >= 5 or total_bytes > 50000:  # 50KB
+                            break
+                
+                success = chunk_count > 0 and total_bytes > 0
+                details = f"Status: {response.status_code}, Chunks: {chunk_count}, Bytes: {total_bytes}, Content-Type: {content_type[:50]}"
+                
+                self.log_test("Download Endpoint Streaming", success, details)
+                return success
+            else:
+                self.log_test("Download Endpoint Streaming", False, f"Status: {response.status_code}, Response: {response.text[:200]}")
+                return False
             
         except Exception as e:
-            self.log_test("Download Endpoint Structure", False, f"Error: {str(e)}")
+            self.log_test("Download Endpoint Streaming", False, f"Error: {str(e)}")
             return False
 
     def test_status_endpoints(self):
