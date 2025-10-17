@@ -226,8 +226,8 @@ class YouTubeDownloaderTester:
         video_info_result = self.test_video_info_valid_url()
         self.test_video_info_invalid_url()
         
-        # Test download endpoint structure
-        self.test_download_endpoint_structure()
+        # Test download endpoint streaming
+        self.test_download_endpoint_streaming()
         
         # Test status endpoints
         self.test_status_endpoints()
