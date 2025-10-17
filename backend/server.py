@@ -253,15 +253,18 @@ async def download_video(url: str, format_id: str, title: str = "video"):
             ext = selected_format.get('ext', 'mp4')
             vcodec = selected_format.get('vcodec', 'none')
             
+            # Sanitize filename
+            safe_title = re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')
+            
             # Set appropriate content type
             if vcodec == 'none':
                 # Audio only
                 content_type = "audio/webm" if ext == "webm" else "audio/mpeg"
-                filename = f"{re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')}.{ext}"
+                filename = f"{safe_title}.{ext}"
             else:
                 # Video
                 content_type = "video/mp4" if ext == "mp4" else f"video/{ext}"
-                filename = f"{re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')}.{ext}"
+                filename = f"{safe_title}.{ext}"
         
         return StreamingResponse(
             download_video_generator(url, format_id),
