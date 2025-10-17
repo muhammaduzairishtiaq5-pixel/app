@@ -173,12 +173,17 @@ def download_video_generator(url: str, format_id: str):
         temp_path = os.path.join(temp_dir, f"ytdl_{unique_id}")
         
         try:
-            # Download the video to temp file using yt-dlp
+            # Download the video to temp file using yt-dlp with ffmpeg post-processing
             ydl_opts = {
                 'format': format_id,
                 'quiet': True,
                 'no_warnings': True,
                 'outtmpl': temp_path,
+                'postprocessors': [{
+                    'key': 'FFmpegVideoConvertor',
+                    'preferedformat': 'mp4',
+                }],
+                'ffmpeg_location': '/usr/bin/ffmpeg',
             }
             
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
