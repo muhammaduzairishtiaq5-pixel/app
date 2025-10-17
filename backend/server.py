@@ -163,7 +163,6 @@ def get_video_info(url: str):
 def download_video_generator(url: str, format_id: str):
     """Generator to stream video download"""
     import tempfile
-    import requests
     
     try:
         # Use yt-dlp to get the direct URL
