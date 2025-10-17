@@ -230,15 +230,47 @@ async def fetch_video_info(request: VideoInfoRequest):
 async def download_video(url: str, format_id: str, title: str = "video"):
     """Stream video download directly to user"""
     try:
-        # Sanitize filename
-        safe_title = re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')
-        filename = f"{safe_title}.mp4"
+        # Get format info first to determine content type
+        ydl_opts = {
+            'format': format_id,
+            'quiet': True,
+            'no_warnings': True,
+        }
+        
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+            
+            # Find the format
+            selected_format = None
+            for fmt in info.get('formats', []):
+                if fmt.get('format_id') == format_id:
+                    selected_format = fmt
+                    break
+            
+            if not selected_format:
+                raise HTTPException(status_code=404, detail="Format not found")
+            
+            # Determine file extension and content type
+            ext = selected_format.get('ext', 'mp4')
+            vcodec = selected_format.get('vcodec', 'none')
+            
+            # Set appropriate content type
+            if vcodec == 'none':
+                # Audio only
+                content_type = "audio/webm" if ext == "webm" else "audio/mpeg"
+                filename = f"{re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')}.{ext}"
+            else:
+                # Video
+                content_type = "video/mp4" if ext == "mp4" else f"video/{ext}"
+                filename = f"{re.sub(r'[^\w\s-]', '', title).strip().replace(' ', '_')}.{ext}"
         
         return StreamingResponse(
             download_video_generator(url, format_id),
-            media_type="application/octet-stream",
+            media_type=content_type,
             headers={
-                "Content-Disposition": f"attachment; filename={filename}"
+                "Content-Disposition": f"attachment; filename={filename}",
+                "Accept-Ranges": "bytes",
+                "Cache-Control": "no-cache"
             }
         )
     except Exception as e:
