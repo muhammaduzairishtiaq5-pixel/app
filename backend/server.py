@@ -162,15 +162,17 @@ def get_video_info(url: str):
 
 def download_video_generator(url: str, format_id: str):
     """Generator to stream video download"""
-    ydl_opts = {
-        'format': format_id,
-        'quiet': True,
-        'no_warnings': True,
-        'outtmpl': '-',  # Output to stdout
-    }
+    import tempfile
+    import requests
     
     try:
         # Use yt-dlp to get the direct URL
+        ydl_opts = {
+            'format': format_id,
+            'quiet': True,
+            'no_warnings': True,
+        }
+        
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
             
@@ -187,19 +189,23 @@ def download_video_generator(url: str, format_id: str):
             # Get direct URL
             direct_url = selected_format.get('url')
             
-            if direct_url:
-                # Stream from direct URL using subprocess
-                cmd = ['yt-dlp', '-f', format_id, '-o', '-', url]
-                process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                
-                chunk_size = 1024 * 1024  # 1MB chunks
-                while True:
-                    chunk = process.stdout.read(chunk_size)
-                    if not chunk:
-                        break
+            if not direct_url:
+                raise Exception("No direct URL available for this format")
+            
+            # Stream from direct URL using requests
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+            }
+            
+            response = requests.get(direct_url, headers=headers, stream=True)
+            response.raise_for_status()
+            
+            # Stream in chunks
+            chunk_size = 1024 * 1024  # 1MB chunks
+            for chunk in response.iter_content(chunk_size=chunk_size):
+                if chunk:
                     yield chunk
-                
-                process.wait()
+                    
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Error downloading video: {str(e)}")
 
