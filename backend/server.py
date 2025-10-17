@@ -161,51 +161,42 @@ def get_video_info(url: str):
         raise HTTPException(status_code=400, detail=f"Error extracting video info: {str(e)}")
 
 def download_video_generator(url: str, format_id: str):
-    """Generator to stream video download"""
+    """Generator to stream video download using yt-dlp"""
     import tempfile
+    import os
     
     try:
-        # Use yt-dlp to get the direct URL
-        ydl_opts = {
-            'format': format_id,
-            'quiet': True,
-            'no_warnings': True,
-        }
+        # Create a temporary file for the download
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.tmp') as tmp_file:
+            temp_path = tmp_file.name
         
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-            
-            # Find the format
-            selected_format = None
-            for fmt in info.get('formats', []):
-                if fmt.get('format_id') == format_id:
-                    selected_format = fmt
-                    break
-            
-            if not selected_format:
-                raise Exception("Format not found")
-            
-            # Get direct URL
-            direct_url = selected_format.get('url')
-            
-            if not direct_url:
-                raise Exception("No direct URL available for this format")
-            
-            # Stream from direct URL using requests
-            headers = {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        try:
+            # Download the video to temp file using yt-dlp
+            ydl_opts = {
+                'format': format_id,
+                'quiet': True,
+                'no_warnings': True,
+                'outtmpl': temp_path,
             }
             
-            response = requests.get(direct_url, headers=headers, stream=True)
-            response.raise_for_status()
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.download([url])
             
-            # Stream in chunks
+            # Stream the downloaded file
             chunk_size = 1024 * 1024  # 1MB chunks
-            for chunk in response.iter_content(chunk_size=chunk_size):
-                if chunk:
+            with open(temp_path, 'rb') as video_file:
+                while True:
+                    chunk = video_file.read(chunk_size)
+                    if not chunk:
+                        break
                     yield chunk
+        finally:
+            # Clean up temp file
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
                     
     except Exception as e:
+        logger.error(f"Error downloading video: {str(e)}")
         raise HTTPException(status_code=400, detail=f"Error downloading video: {str(e)}")
 
 # Routes
